@@ -1,0 +1,35 @@
+.git
+.env
+.DS_Store
+airflow_settings.yaml
+__pycache__/
+astro
+.venv
+.astro/standalone/
+.astro/worktrees/
+airflow-webserver.pid
+webserver_config.py
+airflow.cfg
+airflow.db
+.astro/*.local.yml
+.astro/*.local.yaml
+
+**/.astro/dbt_metadata.json
+**/.astro/*manifest*.slim.json
+
+
+*.pyc
+docker-compose.override.yml
+.astro/config.yaml.lock
+
+# Template & catatan sementara
+dags/exampledag.py
+README_PEMBARUAN.txt
+
+# Notebook lama / percobaan
+analisis_inflasi_cuaca_sultra_final_v3.ipynb
+notebooks/analisis_bps.ipynb
+notebooks/analisis_bps[[]2[]].ipynb
+notebooks/tes.ipynb
+notebooks/analisis_inflasi_cuaca_sultra_final.ipynb
+notebooks/analisis_inflasi_cuaca_sultra_final_v4.ipynb
