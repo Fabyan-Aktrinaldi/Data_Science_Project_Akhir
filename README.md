@@ -1,45 +1,70 @@
-Overview
-========
+# Analisis Keterkaitan Variabilitas Cuaca dengan Inflasi Pangan di Sulawesi Tenggara
 
-Welcome to Astronomer! This project was generated after you ran 'astro dev init' using the Astronomer CLI. This readme describes the contents of the project, as well as how to run Apache Airflow on your local machine.
+Proyek Data Science (tema SDGs) yang mengumpulkan data dari tiga sumber resmi lewat **Apache Airflow (Astro)**, menyimpannya di **PostgreSQL**, lalu menganalisisnya di notebook dan menampilkannya di **Metabase**.
 
-Project Contents
-================
+**Wilayah studi:** Kota Kendari, Kota Baubau, Kabupaten Konawe, dan Kabupaten Kolaka.
 
-Your Astro project contains the following files and folders:
+## Alur
 
-- dags: This folder contains the Python files for your Airflow Dags. By default, this directory includes one example Dag:
-    - `example_astronauts`: This Dag shows a simple ETL pipeline example that queries the list of astronauts currently in space from the Open Notify API and prints a statement for each astronaut. The Dag uses the TaskFlow API to define tasks in Python, and dynamic task mapping to dynamically print a statement for each astronaut. For more on how this Dag works, see our [Getting started tutorial](https://www.astronomer.io/docs/learn/get-started-with-airflow).
-- Dockerfile: This file contains a versioned Astro Runtime Docker image that provides a differentiated Airflow experience. If you want to execute other commands or overrides at runtime, specify them here.
-- include: This folder contains any additional files that you want to include as part of your project. It is empty by default.
-- packages.txt: Install OS-level packages needed for your project by adding them to this file. It is empty by default.
-- requirements.txt: Install Python packages needed for your project by adding them to this file. It is empty by default.
-- plugins: Add custom or community plugins for your project to this file. It is empty by default.
-- airflow_settings.yaml: Use this local-only file to specify Airflow Connections, Variables, and Pools instead of entering them in the Airflow UI as you develop Dags in this project.
+```
+BPS WebAPI ─┐
+NASA POWER ─┼─> Airflow (ETL) ─> PostgreSQL (schema raw, bersih) ─┬─> Metabase (dashboard)
+BMKG API ───┘                                                      └─> Notebook analisis
+```
 
-Deploy Your Project Locally
-===========================
+Tahapan data: Gathering → Assessing → Cleaning → Assessing ulang.
 
-Start Airflow on your local machine by running 'astro dev start'.
+## Sumber data
 
-This command will spin up five Docker containers on your machine, each for a different Airflow component:
+| Sumber | Isi | Cakupan |
+|---|---|---|
+| [BPS WebAPI](https://webapi.bps.go.id) | Inflasi (IHK 2022=100), umum dan kelompok makanan, MtM dan YoY | 2024 sampai sekarang, 4 wilayah |
+| [NASA POWER](https://power.larc.nasa.gov) | Cuaca harian: suhu (T2M), kelembapan (RH2M), curah hujan (PRECTOTCORR) | Sejak 1 Januari 2024 |
+| [BMKG](https://api.bmkg.go.id) | Prakiraan cuaca per 3 jam, diarsipkan tiap 6 jam | Sejak 24 November 2026 |
 
-- Postgres: Airflow's Metadata Database
-- Scheduler: The Airflow component responsible for monitoring and triggering tasks
-- Dag Processor: The Airflow component responsible for parsing Dags
-- API Server: The Airflow component responsible for serving the Airflow UI and API
-- Triggerer: The Airflow component responsible for triggering deferred tasks
+Catatan: API BMKG hanya memberi prakiraan ke depan, bukan data historis. Folder `include/data_sultra/bmkg/` berisi arsip hasil pengambilan DAG dan tidak bisa diunduh ulang, jadi jangan dihapus.
 
-When all five containers are ready the command will open the browser to the Airflow UI at http://localhost:8080/. You should also be able to access your Postgres Database at 'localhost:5432/postgres' with username 'postgres' and password 'postgres'.
+## DAG
 
-Note: If you already have either of the above ports allocated, you can either [stop your existing Docker containers or change the port](https://www.astronomer.io/docs/astro/cli/troubleshoot-locally#ports-are-not-available-for-my-local-airflow-webserver).
+| DAG | Jadwal | Fungsi |
+|---|---|---|
+| `sultra_bulanan` | Tanggal 3 tiap bulan, 02.00 UTC | ETL inflasi BPS dan cuaca NASA ke database |
+| `sultra_nasa_mingguan` | Tiap Senin, 03.00 UTC | Memperbarui cuaca harian NASA (jeda 3 hari karena NASA tertinggal beberapa hari) |
+| `sultra_bmkg` | Tiap 6 jam | Mengarsipkan prakiraan cuaca BMKG |
+| `bps_air_sanitasi_kesehatan` | Manual | Data air minum, sanitasi, dan keluhan kesehatan (BPS) |
+| `btc_pipeline` | Tiap 5 menit | Latihan di kelas (data BTC), bukan bagian analisis utama |
 
-Deploy Your Project to Astronomer
-=================================
+## Struktur folder
 
-If you have an Astronomer account, pushing code to a Deployment on Astronomer is simple. For deploying instructions, refer to Astronomer documentation: https://www.astronomer.io/docs/astro/deploy-code/
+```
+dags/                 DAG Airflow
+include/sultra/       Modul Python (config, bps, nasa, bmkg, olah, db, tugas)
+include/data_sultra/  Data mentah hasil extract (BPS, NASA, arsip BMKG)
+sql/                  Setup database dan query Metabase
+notebooks/            Notebook analisis akhir
+explorasi/            Skrip eksplorasi variabel BPS
+dashboard/            Dashboard Streamlit (air, sanitasi, kesehatan)
+```
 
-Contact
-=======
+## Cara menjalankan
 
-The Astronomer CLI is maintained with love by the Astronomer team. To report a bug or suggest a change, reach out to our support.
+**Prasyarat:** Docker Desktop, [Astro CLI](https://www.astronomer.io/docs/astro/cli/install-cli), Visual Studio Code.
+
+1. Salin `.env.example` menjadi `.env`, lalu isi `BPS_API_KEY` dengan API key milikmu dari [webapi.bps.go.id](https://webapi.bps.go.id).
+2. Jalankan Airflow:
+   ```bash
+   astro dev start
+   ```
+   Airflow UI: http://localhost:8080
+3. Buat database proyek: jalankan `sql/00_setup_db.sql` (Langkah A di database `postgres`, lalu Langkah B di database `sultra_inflasi`).
+4. Buat Airflow Connection bernama `postgres_sultra` yang mengarah ke database `sultra_inflasi` (Admin → Connections).
+5. Aktifkan dan jalankan DAG `sultra_bulanan`, `sultra_bmkg`, dan `sultra_nasa_mingguan` dari Airflow UI.
+6. Buka notebook `notebooks/analisis_inflasi_cuaca_sultra_final_v5.ipynb` dan jalankan selnya berurutan.
+
+Setelah DAG berjalan, tabel gabungan `bersih.gabungan_bulanan` berisi 136 baris (4 wilayah, bulan lengkap).
+
+## Catatan
+
+- Hasil pertanyaan 6 (cuaca BMKG vs NASA) memakai sampel beberapa hari, jadi merupakan hasil awal untuk menunjukkan metode, bukan kesimpulan.
+- Password pada `sql/00_setup_db.sql` hanya untuk database lokal.
+- File `.env` tidak di-commit. Jangan pernah membagikan API key.
